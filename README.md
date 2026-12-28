@@ -14,6 +14,12 @@ Chuyển sang Ubuntu nhưng công việc vẫn còn vài phần mềm chỉ có 
 
 ## Làm tốt cho người Việt
 
+### Zalo: gõ được tiếng Việt, dùng ổn định
+
+Công việc và gia đình đều nhắn qua Zalo? Tải bộ cài Zalo cho Windows từ trang chính thức, thả vào Wine GUI là có Zalo trong menu ứng dụng. Gõ tiếng Việt có dấu được, dùng hằng ngày ổn định. Nếu phần gọi điện của Zalo bị sập lúc khởi động, Wine GUI để nó đóng ngay nên Zalo không bị kẹt.
+
+<sub>Cuộc gọi (micro, loa, camera) chưa được kiểm thử. Zalo không đi kèm Wine GUI; Wine GUI là dự án độc lập, không liên kết với Zalo hay VNG.</sub>
+
 ### Gõ tiếng Việt không mất chữ, không nhảy chữ
 
 Gõ kiểu không gạch chân trong phần mềm Windows chạy trên Wine hay bị mất hoặc đảo chữ khi ứng dụng hơi bận. Wine GUI sửa lỗi này cho **fcitx5** (Ngó Sen, Unikey…) và **IBus**, không cần cấu hình gì. [Lỗi nằm ở đâu và đo thế nào](docs/language-patches.md#gõ-tiếng-việt-imewinegui-imec).
@@ -93,6 +99,7 @@ Dòng lệnh: `wine-gui list`, `wine-gui run MÃ`, `wine-gui fix THƯ_MỤC`.
 
 ## Giới hạn
 
+- Gọi thoại và gọi video trong Zalo chưa được kiểm thử.
 - Wine không chạy được mọi phần mềm. Cái nào không chạy nổi thì nên dùng máy ảo, ví dụ [WinBoat](https://github.com/winboat-org/winboat).
 - Game có chống gian lận ở mức nhân (như Valorant) không chạy được.
 - Phần mềm dùng cơ sở dữ liệu Access (`.mdb`) thường chưa chạy được: thư viện Jet của Microsoft chỉ cài được vào môi trường 32-bit, còn Wine GUI tạo môi trường 64-bit.
