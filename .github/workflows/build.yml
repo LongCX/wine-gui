@@ -1,0 +1,91 @@
+# Every push to main: build the .deb, install it, test, and keep it under "Artifacts" of the run.
+# If the version in winegui/__init__.py has no tag yet, that commit is then tagged and released.
+name: Build .deb package
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+# one at a time, so that two quick pushes don't both release the same version
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build and test
+    # the oldest Ubuntu we support: a package built on a newer one may not start there
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    outputs:
+      new_version: ${{ steps.version.outputs.new }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc gcc-multilib libx11-dev xz-utils gcc-mingw-w64-i686 gcc-mingw-w64-x86-64 python3-pytest
+
+      - name: Build the package
+        run: packaging/build-deb.sh
+
+      - name: Install the package
+        run: |
+          sudo apt-get install -y ./dist/*.deb
+          wine-gui --version
+
+      - name: Run the tests
+        run: /usr/bin/python3 -m pytest
+
+      # The release takes the package from here. The room for artifacts is shared by all repositories of the owner, and once
+      # it is full nothing can be uploaded any more.
+      - uses: actions/cache/save@v5
+        with:
+          path: dist
+          key: deb-${{ github.run_id }}-${{ github.run_attempt }}
+
+      # only for trying the package out
+      - uses: actions/upload-artifact@v7
+        continue-on-error: true
+        with:
+          path: dist/*.deb
+          archive: false
+          if-no-files-found: error
+
+      - name: Check whether this version is tagged already
+        id: version
+        run: |
+          version=$(dpkg-deb -f dist/*.deb Version)
+          git ls-remote --exit-code origin "refs/tags/v$version" || echo "new=$version" >> "$GITHUB_OUTPUT"
+
+  release:
+    name: Tag and release
+    needs: build
+    if: github.event_name == 'push' && needs.build.outputs.new_version
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+
+      # when only this job is run again, the package is from the attempt before
+      - uses: actions/cache/restore@v5
+        with:
+          path: dist
+          key: deb-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: deb-${{ github.run_id }}-
+          fail-on-cache-miss: true
+
+      # the tag comes with the release, so a failure half-way leaves neither and the next run tries again
+      - name: Create the tag and the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.build.outputs.new_version }}
+        run: |
+          awk -v title="## $VERSION" '$0 == title { on = 1; next } /^## / { on = 0 } on' CHANGELOG.md > notes.md
+          gh release create "v$VERSION" dist/*.deb --target "$GITHUB_SHA" --title "Wine GUI $VERSION" --notes-file notes.md

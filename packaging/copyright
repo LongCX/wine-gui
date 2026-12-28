@@ -1,0 +1,31 @@
+Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
+Upstream-Name: Wine GUI
+Source: https://github.com/LongCX/wine-gui
+
+Files: *
+Copyright: 2026 LongCX
+License: Apache-2.0
+
+Files: usr/share/wine-gui/data/fonts/*
+Copyright: 2022 The Noto Project Authors, 2010 Google Corporation, 2012 Red Hat, Inc., 2013 tyPoland Lukasz Dziedzic
+License: OFL-1.1
+Comment: Modified and renamed. Built by fonts/build_fonts.py in the source repository.
+
+Files: usr/share/wine-gui/data/dlls/*
+Copyright: the Wine project authors
+License: LGPL-2.1+
+Comment: Wine 11.0 with the patches in /usr/share/doc/wine-gui/patches, which also holds the script that builds them.
+ The unmodified source is the tag wine-11.0 of https://gitlab.winehq.org/wine/wine
+
+Files: usr/share/wine-gui/data/winetricks
+Copyright: 2007-2026 Dan Kegel, Austin English and other winetricks contributors
+License: LGPL-2.1+
+
+License: Apache-2.0
+ On Debian systems the text is in /usr/share/common-licenses/Apache-2.0
+
+License: LGPL-2.1+
+ On Debian systems the text is in /usr/share/common-licenses/LGPL-2.1
+
+License: OFL-1.1
+ The text is in /usr/share/doc/wine-gui/OFL-1.1.txt

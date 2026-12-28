@@ -1,0 +1,169 @@
+gdiplus: Draw characters above U+FFFF with a fallback font.
+
+GdipDrawString() looked up glyphs one UTF-16 unit at a time with GetGlyphIndices() and
+GetGlyphOutline(), so emoji came out as two missing glyphs. Give runs of such characters their
+own font section, and hand the drawing code glyph indices shaped by Uniscribe.
+
+Measuring relies on GetTextExtentExPointW() from wine-11.0-gdi32-emoji.patch.
+Applies to Wine 11.0 and 12.0-rc3. License: LGPL 2.1 or later, like Wine.
+---
+diff --git a/dlls/gdiplus/graphics.c b/dlls/gdiplus/graphics.c
+index 2419eea..83a3e68 100644
+--- a/dlls/gdiplus/graphics.c
++++ b/dlls/gdiplus/graphics.c
+@@ -36,6 +36,7 @@
+ #include "shlwapi.h"
+ 
+ #include "mlang.h"
++#include "usp10.h"
+ #include "gdiplus.h"
+ #include "gdiplus_private.h"
+ #include "wine/debug.h"
+@@ -5443,6 +5444,95 @@ GpStatus WINGDIPAPI GdipIsVisibleRectI(GpGraphics *graphics, INT x, INT y, INT w
+     return GdipIsVisibleRect(graphics, (REAL)x, (REAL)y, (REAL)width, (REAL)height, result);
+ }
+ 
++/* Length of the run at the start of the string made of characters above U+FFFF (mostly emoji) and
++ * whatever is attached to them. GetGlyphIndices(), GetGlyphOutline() and MLang take one UTF-16 unit
++ * at a time, so these characters need their own font and glyph indices. */
++static DWORD get_supplementary_run(const WCHAR *str, DWORD length)
++{
++    DWORD i = 0;
++
++    while (i < length)
++    {
++        if (i + 1 < length && IS_SURROGATE_PAIR(str[i], str[i + 1])) i += 2;
++        else if (i + 1 < length && str[i] > ' ' && str[i + 1] == 0xfe0f) i += 2;
++        else break;
++
++        while (i < length)
++        {
++            if (str[i] == 0xfe0e || str[i] == 0xfe0f || str[i] == 0x20e3) i++;
++            else if (str[i] == 0x200d && i + 2 < length && IS_SURROGATE_PAIR(str[i + 1], str[i + 2])) i += 3;
++            else if (str[i] == 0x200d && i + 1 < length) i += 2;
++            else break;
++        }
++    }
++    return i;
++}
++
++/* Glyph indices for such a run, NULL if the font does not have all the characters. */
++static WORD *get_supplementary_glyphs(GpGraphics *graphics, const WCHAR *str, INT length,
++                                      GDIPCONST GpFont *font, INT *count)
++{
++    INT i, max_glyphs = length * 2 + 16;
++    SCRIPT_ANALYSIS analysis = {0};
++    SCRIPT_VISATTR *attrs;
++    WORD *glyphs, *clusters;
++    SCRIPT_CACHE cache = NULL;
++    BOOL valid = FALSE;
++    HFONT hfont;
++    HDC hdc;
++
++    get_font_hfont(graphics, font, NULL, &hfont, NULL, NULL);
++    hdc = CreateCompatibleDC(0);
++    SelectObject(hdc, hfont);
++
++    glyphs = malloc(max_glyphs * sizeof(*glyphs));
++    clusters = malloc(length * sizeof(*clusters));
++    attrs = malloc(max_glyphs * sizeof(*attrs));
++    if (glyphs && clusters && attrs &&
++        ScriptShape(hdc, &cache, str, length, max_glyphs, &analysis, glyphs, clusters, attrs, count) == S_OK)
++    {
++        for (i = 0, valid = TRUE; i < *count; i++) if (!glyphs[i]) valid = FALSE;
++    }
++
++    ScriptFreeCache(&cache);
++    free(clusters);
++    free(attrs);
++    DeleteDC(hdc);
++    DeleteObject(hfont);
++    if (valid) return glyphs;
++    free(glyphs);
++    return NULL;
++}
++
++static GpFont *create_supplementary_font(GpGraphics *graphics, const WCHAR *str, INT length, GDIPCONST GpFont *base_font)
++{
++    static const WCHAR faces[][LF_FACESIZE] =
++    {
++        L"Segoe UI Emoji", L"Segoe UI Symbol", L"MS UI Gothic", L"SimSun", L"PMingLiU", L"Gulim",
++    };
++    unsigned int i, first = IS_HIGH_SURROGATE(str[0]) && str[0] >= 0xd840 ? 2 : 0; /* planes 2 and 3 are ideographs */
++
++    for (i = 0; i < ARRAY_SIZE(faces); i++)
++    {
++        GpFontFamily *family;
++        GpFont *font = NULL;
++        WORD *glyphs;
++        INT count;
++
++        if (GdipCreateFontFamilyFromName(faces[(first + i) % ARRAY_SIZE(faces)], NULL, &family) != Ok) continue;
++        if (GdipCreateFont(family, base_font->emSize, FontStyleRegular, base_font->unit, &font) != Ok) font = NULL;
++        GdipDeleteFontFamily(family);
++        if (!font) continue;
++        if ((glyphs = get_supplementary_glyphs(graphics, str, length, font, &count)))
++        {
++            free(glyphs);
++            return font;
++        }
++        GdipDeleteFont(font);
++    }
++    return NULL;
++}
++
+ /* Populates gdip_font_link_info struct based on the base_font and input string */
+ static void generate_font_link_info(struct gdip_format_string_info *info, DWORD length, GDIPCONST GpFont *base_font)
+ {
+@@ -5477,12 +5567,18 @@ static void generate_font_link_info(struct gdip_format_string_info *info, DWORD
+         section = calloc(1, sizeof(*section));
+         section->start = progress;
+ 
+-        if (glyph_indices[progress] != 0xffff)
++        if ((processed = get_supplementary_run(&info->string[progress], length - progress)))
++        {
++            section->font = create_supplementary_font(info->graphics, &info->string[progress], processed, base_font);
++            if (!section->font) section->font = (GpFont *)base_font;
++        }
++        else if (glyph_indices[progress] != 0xffff)
+         {
+             section->font = (GpFont *)base_font;
+ 
+             processed = 0;
+-            while (progress + processed < length && glyph_indices[progress + processed] != 0xffff)
++            while (progress + processed < length && glyph_indices[progress + processed] != 0xffff &&
++                   !get_supplementary_run(&info->string[progress + processed], length - progress - processed))
+                 processed++;
+         }
+         else
+@@ -7971,6 +8067,7 @@ static GpStatus draw_driver_string(GpGraphics *graphics, GDIPCONST UINT16 *text,
+                                    INT flags, GDIPCONST GpMatrix *matrix)
+ {
+     GpStatus stat = NotImplemented;
++    WORD *glyphs = NULL;
+ 
+     if (length == -1)
+         length = lstrlenW(text);
+@@ -7979,6 +8076,14 @@ static GpStatus draw_driver_string(GpGraphics *graphics, GDIPCONST UINT16 *text,
+         return METAFILE_DrawDriverString((GpMetafile*)graphics->image, text, length, font,
+             format, brush, positions, flags, matrix);
+ 
++    if ((flags & DriverStringOptionsCmapLookup) && (flags & DriverStringOptionsRealizedAdvance) &&
++        length > 1 && get_supplementary_run(text, length) == length &&
++        (glyphs = get_supplementary_glyphs(graphics, text, length, font, &length)))
++    {
++        text = glyphs;
++        flags &= ~DriverStringOptionsCmapLookup;
++    }
++
+     if (has_gdi_dc(graphics) && !graphics->alpha_hdc &&
+         brush->bt == BrushTypeSolidColor &&
+         (((GpSolidFill*)brush)->color & 0xff000000) == 0xff000000)
+@@ -7987,6 +8092,7 @@ static GpStatus draw_driver_string(GpGraphics *graphics, GDIPCONST UINT16 *text,
+     if (stat == NotImplemented)
+         stat = SOFTWARE_GdipDrawDriverString(graphics, text, length, font, format,
+                                              brush, positions, flags, matrix);
++    free(glyphs);
+     return stat;
+ }
+ 

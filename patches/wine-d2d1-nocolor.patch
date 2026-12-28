@@ -1,0 +1,26 @@
+d2d1: Draw text whose font has colours, but not for these glyphs.
+
+With D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT nothing was drawn at all for a run without any
+coloured glyph in a font that has some.
+
+Applies to Wine 11.0 and 12.0-rc3. License: LGPL 2.1 or later, like Wine.
+---
+diff --git a/dlls/d2d1/device.c b/dlls/d2d1/device.c
+index 3969046d..f61cc4da 100644
+--- a/dlls/d2d1/device.c
++++ b/dlls/d2d1/device.c
+@@ -3302,6 +3302,14 @@ static HRESULT STDMETHODCALLTYPE d2d_text_renderer_DrawGlyphRun(IDWriteTextRende
+         hr = IDWriteFactory2_TranslateColorGlyphRun(dwrite_factory, baseline_origin_x, baseline_origin_y,
+                 glyph_run, glyph_run_desc, measuring_mode, (DWRITE_MATRIX *)&render_target->drawing_state.transform, 0, &layers);
+         IDWriteFactory2_Release(dwrite_factory);
++        if (hr == DWRITE_E_NOCOLOR)
++        {
++            /* The font has colours, but not for any of these glyphs. */
++            d2d_device_context_draw_glyph_run(render_target, baseline_origin, glyph_run, glyph_run_desc,
++                    brush, measuring_mode);
++            ID2D1Brush_Release(brush);
++            return S_OK;
++        }
+         if (FAILED(hr))
+         {
+             ERR("Failed to create colour glyph run enumerator, hr %#lx.\n", hr);

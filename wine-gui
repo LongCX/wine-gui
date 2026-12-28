@@ -1,0 +1,9 @@
+#!/usr/bin/python3
+import os
+import sys
+
+sys.path.insert(0, "/usr/share/wine-gui" if os.path.isfile("/usr/share/wine-gui/winegui/__main__.py") and os.path.realpath(__file__).startswith("/usr/bin")
+                else os.path.dirname(os.path.realpath(__file__)))
+from winegui.__main__ import main
+
+sys.exit(main())

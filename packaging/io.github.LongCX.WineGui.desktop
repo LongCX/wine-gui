@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Application
+Name=Wine GUI
+GenericName=Windows programs
+GenericName[vi]=Ứng dụng Windows
+Comment=Install and run Windows programs and games
+Comment[vi]=Cài và chạy ứng dụng, game Windows
+Exec=wine-gui %f
+Icon=io.github.LongCX.WineGui
+Categories=Utility;
+Keywords=Windows;Wine;exe;msi;game;ứng dụng;trò chơi;
+MimeType=application/x-ms-dos-executable;application/x-msdownload;application/vnd.microsoft.portable-executable;application/x-msdos-program;application/x-msi;application/x-ms-installer;
+StartupNotify=true
+StartupWMClass=io.github.LongCX.WineGui

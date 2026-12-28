@@ -1,0 +1,6 @@
+*.pyc
+/build/
+/dist/
+/fonts/src/
+__pycache__/
+.pytest_cache/

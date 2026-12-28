@@ -1,0 +1,253 @@
+riched20: Use a fallback font for characters the selected font does not have.
+
+Uniscribe shapes a run with the one selected font, so Korean, Japanese, Chinese and emoji came
+out as boxes in every rich edit control (chat boxes, licence pages of installers) unless the
+control's own font had them. Split such characters into runs of their own and shape, measure
+and draw those with a font that has them. The character formatting the program sees stays as is.
+
+Applies to Wine 11.0 and 12.0-rc3. License: LGPL 2.1 or later, like Wine.
+---
+diff --git a/dlls/riched20/editor.h b/dlls/riched20/editor.h
+index 1ad8f4a..48fa88b 100644
+--- a/dlls/riched20/editor.h
++++ b/dlls/riched20/editor.h
+@@ -53,6 +53,7 @@ void ME_AddRefStyle(ME_Style *item);
+ void ME_DestroyStyle(ME_Style *item);
+ void ME_ReleaseStyle(ME_Style *item);
+ ME_Style *ME_ApplyStyle(ME_TextEditor *ed, ME_Style *sSrc, CHARFORMAT2W *style);
++static inline ME_Style *get_font_style( const ME_Run *run ) { return run->font_style ? run->font_style : run->style; }
+ void select_style(ME_Context *c, ME_Style *s);
+ void ME_InitCharFormat2W(CHARFORMAT2W *pFmt);
+ void ME_SaveTempStyle(ME_TextEditor *editor, ME_Style *style);
+diff --git a/dlls/riched20/editstr.h b/dlls/riched20/editstr.h
+index 1f766a3..85f798e 100644
+--- a/dlls/riched20/editstr.h
++++ b/dlls/riched20/editstr.h
+@@ -158,6 +158,7 @@ struct re_object
+ typedef struct tagME_Run
+ {
+   ME_Style *style;
++  ME_Style *font_style; /* the same style with a font that has the run's characters, NULL if its own font does */
+   struct tagME_Paragraph *para; /* ptr to the run's paragraph */
+   int nCharOfs; /* relative to para's offset */
+   int len;      /* length of run's text */
+diff --git a/dlls/riched20/list.c b/dlls/riched20/list.c
+index 8348b24..a9b2601 100644
+--- a/dlls/riched20/list.c
++++ b/dlls/riched20/list.c
+@@ -126,6 +126,7 @@ void ME_DestroyDisplayItem(ME_DisplayItem *item)
+     free(item->member.run.glyphs);
+     free(item->member.run.clusters);
+     ME_ReleaseStyle(item->member.run.style);
++    if (item->member.run.font_style) ME_ReleaseStyle(item->member.run.font_style);
+   }
+   free(item);
+ }
+diff --git a/dlls/riched20/paint.c b/dlls/riched20/paint.c
+index 0182e54..f0a88c0 100644
+--- a/dlls/riched20/paint.c
++++ b/dlls/riched20/paint.c
+@@ -367,7 +367,7 @@ static void draw_text( ME_Context *c, ME_Run *run, int x, int y, BOOL selected,
+     if (paint_bg) old_back = SetBkColor( c->hDC, back_color );
+ 
+     if (run->para->nFlags & MEPF_COMPLEX)
+-        ScriptTextOut( c->hDC, &run->style->script_cache, x, y, paint_bg ? ETO_OPAQUE : 0, sel_rect,
++        ScriptTextOut( c->hDC, &get_font_style( run )->script_cache, x, y, paint_bg ? ETO_OPAQUE : 0, sel_rect,
+                        &run->script_analysis, NULL, 0, run->glyphs, run->num_glyphs, run->advances,
+                        NULL, run->offsets );
+     else
+@@ -419,7 +419,7 @@ static void draw_text_with_style( ME_Context *c, ME_Run *run, int x, int y,
+     }
+   }
+ 
+-  select_style( c, run->style );
++  select_style( c, get_font_style( run ) );
+ 
+   if (sel_rgn) ExtSelectClipRgn( hDC, sel_rgn, RGN_DIFF );
+ 
+diff --git a/dlls/riched20/run.c b/dlls/riched20/run.c
+index 8de2ba3..ae61a18 100644
+--- a/dlls/riched20/run.c
++++ b/dlls/riched20/run.c
+@@ -354,6 +354,7 @@ ME_Run *run_create( ME_Style *s, int flags )
+ 
+     ME_AddRefStyle( s );
+     run->style = s;
++    run->font_style = NULL;
+     run->reobj = NULL;
+     run->nFlags = flags;
+     run->nCharOfs = -1;
+@@ -699,6 +700,11 @@ SIZE ME_GetRunSizeCommon(ME_Context *c, const ME_Paragraph *para, ME_Run *run, i
+   }
+   *pAscent = run->style->tm.tmAscent;
+   *pDescent = run->style->tm.tmDescent;
++  if (run->font_style)
++  {
++      *pAscent = max( *pAscent, run->font_style->tm.tmAscent );
++      *pDescent = max( *pDescent, run->font_style->tm.tmDescent );
++  }
+   size.cy = *pAscent + *pDescent;
+ 
+   if (run->nFlags & MERF_TAB)
+diff --git a/dlls/riched20/wrap.c b/dlls/riched20/wrap.c
+index a4d638a..3c4ac63 100644
+--- a/dlls/riched20/wrap.c
++++ b/dlls/riched20/wrap.c
+@@ -80,10 +80,10 @@ static HRESULT shape_run( ME_Context *c, ME_Run *run )
+         run->clusters = malloc( run->max_clusters * sizeof(WORD) );
+     }
+ 
+-    select_style( c, run->style );
++    select_style( c, get_font_style( run ) );
+     while (1)
+     {
+-        hr = ScriptShape( c->hDC, &run->style->script_cache, get_text( run, 0 ), run->len, run->max_glyphs,
++        hr = ScriptShape( c->hDC, &get_font_style( run )->script_cache, get_text( run, 0 ), run->len, run->max_glyphs,
+                           &run->script_analysis, run->glyphs, run->clusters, run->vis_attrs, &run->num_glyphs );
+         if (hr != E_OUTOFMEMORY) break;
+         if (run->max_glyphs > 10 * run->len) break; /* something has clearly gone wrong */
+@@ -92,7 +92,7 @@ static HRESULT shape_run( ME_Context *c, ME_Run *run )
+     }
+ 
+     if (SUCCEEDED(hr))
+-        hr = ScriptPlace( c->hDC, &run->style->script_cache, run->glyphs, run->num_glyphs, run->vis_attrs,
++        hr = ScriptPlace( c->hDC, &get_font_style( run )->script_cache, run->glyphs, run->num_glyphs, run->vis_attrs,
+                           &run->script_analysis, run->advances, run->offsets, NULL );
+ 
+     if (SUCCEEDED(hr))
+@@ -721,6 +721,126 @@ static void ME_PrepareParagraphForWrapping( ME_TextEditor *editor, ME_Context *c
+     }
+ }
+ 
++/* Uniscribe shapes a run with the one font that is selected, so characters that this font does not
++ * have need a run of their own, drawn with a font that has them. */
++
++enum fallback_type
++{
++    FALLBACK_NONE,
++    FALLBACK_EMOJI,
++    FALLBACK_SYMBOL,
++    FALLBACK_CJK,
++    FALLBACK_OTHER,
++};
++
++static BOOL is_kana( WCHAR ch )
++{
++    return (ch >= 0x3040 && ch <= 0x30ff) || (ch >= 0x31f0 && ch <= 0x31ff) || (ch >= 0xff66 && ch <= 0xff9f);
++}
++
++static BOOL is_hangul( WCHAR ch )
++{
++    return (ch >= 0x1100 && ch <= 0x11ff) || (ch >= 0x3130 && ch <= 0x318f) || (ch >= 0xa960 && ch <= 0xa97f) ||
++           (ch >= 0xac00 && ch <= 0xd7ff);
++}
++
++static BOOL is_cjk( WCHAR ch )
++{
++    return is_hangul( ch ) || (ch >= 0x2e80 && ch <= 0x9fff) || (ch >= 0xf900 && ch <= 0xfaff) ||
++           (ch >= 0xfe30 && ch <= 0xfe4f) || (ch >= 0xff00 && ch <= 0xffef);
++}
++
++static enum fallback_type get_fallback_type( const WCHAR *str, const WORD *glyphs, int pos, int len )
++{
++    WCHAR ch = str[pos];
++
++    if (IS_HIGH_SURROGATE( ch )) return ch >= 0xd840 ? FALLBACK_CJK : FALLBACK_EMOJI;
++    if (ch > ' ' && pos + 1 < len && str[pos + 1] == 0xfe0f) return FALLBACK_EMOJI;
++    if (glyphs[pos] != 0xffff || ch <= ' ' || (ch >= 0x200b && ch <= 0x200f) || (ch >= 0x2028 && ch <= 0x202f) ||
++        ch >= 0xfff0) return FALLBACK_NONE;
++    if (is_cjk( ch )) return FALLBACK_CJK;
++    if (ch >= 0x2000 && ch <= 0x2bff) return FALLBACK_SYMBOL;
++    return FALLBACK_OTHER;
++}
++
++static const WCHAR *get_fallback_face( enum fallback_type type, const WCHAR *str, int len )
++{
++    int i;
++
++    switch (type)
++    {
++    case FALLBACK_EMOJI: return L"Segoe UI Emoji";
++    case FALLBACK_SYMBOL: return L"Segoe UI Symbol";
++    case FALLBACK_CJK:
++        for (i = 0; i < len; i++)
++        {
++            if (is_hangul( str[i] )) return L"Gulim";
++            if (is_kana( str[i] )) return L"MS UI Gothic";
++        }
++        switch (GetACP())
++        {
++        case 932: return L"MS UI Gothic";
++        case 949: return L"Gulim";
++        case 950: return L"PMingLiU";
++        default: return L"SimSun";
++        }
++    default: return L"Tahoma";
++    }
++}
++
++static void assign_fallback_fonts( ME_Context *c, ME_Paragraph *para )
++{
++    ME_Run *run, *next;
++
++    for (run = para_first_run( para ); run; run = next)
++    {
++        const WCHAR *str = get_text( run, 0 );
++        int start, end, len = run->len;
++        WORD *glyphs;
++
++        next = run_next( run );
++        if (run->font_style) ME_ReleaseStyle( run->font_style );
++        run->font_style = NULL;
++        if (!len || (run->nFlags & (MERF_NONTEXT | MERF_ENDPARA))) continue;
++        if (!(glyphs = malloc( len * sizeof(*glyphs) ))) return;
++
++        select_style( c, run->style );
++        GetGlyphIndicesW( c->hDC, str, len, glyphs, GGI_MARK_NONEXISTING_GLYPHS );
++
++        for (start = 0; start < len; start = end)
++        {
++            enum fallback_type type = get_fallback_type( str, glyphs, start, len );
++            ME_Cursor cursor = { para, run, 0 };
++
++            for (end = start + 1; end < len; end++)
++            {
++                if (IS_LOW_SURROGATE( str[end] )) continue;
++                if (type == FALLBACK_EMOJI && (str[end] == 0x200d || str[end] == 0xfe0e || str[end] == 0xfe0f ||
++                                               str[end] == 0x20e3 || str[end - 1] == 0x200d)) continue;
++                if (get_fallback_type( str, glyphs, end, len ) != type) break;
++            }
++            if (end < len)
++            {
++                cursor.nOffset = end - start;
++                run_split( c->editor, &cursor );
++                cursor.run->script_analysis = run->script_analysis;
++            }
++            if (type != FALLBACK_NONE)
++            {
++                CHARFORMAT2W fmt;
++
++                fmt.cbSize = sizeof(fmt);
++                fmt.dwMask = CFM_FACE | CFM_CHARSET;
++                fmt.bCharSet = DEFAULT_CHARSET;
++                lstrcpyW( fmt.szFaceName, get_fallback_face( type, str + start, end - start ) );
++                run->font_style = ME_ApplyStyle( c->editor, run->style, &fmt );
++            }
++            run = cursor.run;
++        }
++        free( glyphs );
++    }
++}
++
+ static HRESULT itemize_para( ME_Context *c, ME_Paragraph *para )
+ {
+     ME_Run *run;
+@@ -782,6 +902,8 @@ static HRESULT itemize_para( ME_Context *c, ME_Paragraph *para )
+         }
+     }
+ 
++    assign_fallback_fonts( c, para );
++
+     if (TRACE_ON( richedit ))
+     {
+         TRACE( "after splitting into ranges\n" );

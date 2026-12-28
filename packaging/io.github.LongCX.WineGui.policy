@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policyconfig PUBLIC "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN" "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
+<policyconfig>
+  <vendor>Wine GUI</vendor>
+  <vendor_url>https://github.com/LongCX/wine-gui</vendor_url>
+  <action id="io.github.LongCX.WineGui.setup">
+    <description>Install what Windows programs need</description>
+    <description xml:lang="vi">Cài những gì ứng dụng Windows cần</description>
+    <message>Authentication is required to install Wine, fonts or graphics drivers</message>
+    <message xml:lang="vi">Cần mật khẩu để cài Wine, font hoặc trình điều khiển đồ hoạ</message>
+    <icon_name>io.github.LongCX.WineGui</icon_name>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/lib/wine-gui/wine-gui-setup</annotate>
+  </action>
+</policyconfig>

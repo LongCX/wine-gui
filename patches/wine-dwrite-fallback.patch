@@ -1,0 +1,108 @@
+dwrite: Extend the system fallback to Vietnamese, symbols and emoji.
+
+The fallback table had no entry for Latin Extended Additional, where most Vietnamese letters are,
+nor for punctuation, currency signs, symbols and emoji, so they came out as boxes whenever the
+chosen font lacked them. A character followed by VARIATION SELECTOR-16 goes to the emoji font even
+if the chosen font has a plain form of it.
+
+Applies to Wine 11.0 and 12.0-rc3. License: LGPL 2.1 or later, like Wine.
+---
+diff --git a/dlls/dwrite/analyzer.c b/dlls/dwrite/analyzer.c
+index 8548d851..892215a8 100644
+--- a/dlls/dwrite/analyzer.c
++++ b/dlls/dwrite/analyzer.c
+@@ -232,9 +232,21 @@ static const struct fallback_description
+ }
+ system_fallback_config[] =
+ {
+-    /* Latin, Combining Diacritical Marks */
++    /* Characters shown as emoji by default, and what joins them: zero width joiner, keycap,
++       variation selector 16 and tags. Listed first, some are in the ranges of symbols below. */
++    { "200D, 20E3, 231A-231B, 23E9-23F3, 23F8-23FA, 25FD-25FE, 2614-2615, 2648-2653, 267F, "
++      "2693, 26A1, 26AA-26AB, 26BD-26BE, 26C4-26C5, 26CE, 26D4, 26EA, 26F2-26F3, 26F5, 26FA, "
++      "26FD, 2705, 270A-270B, 2728, 274C, 274E, 2753-2755, 2757, 2795-2797, 27B0, 27BF, "
++      "2B1B-2B1C, 2B50, 2B55, FE0F, 1F000-1F7FF, 1F900-1FAFF, E0020-E007F",
++                                L"Segoe UI Emoji, Segoe UI Symbol" },
++
++    /* Latin, Combining Diacritical Marks, Greek, Latin Extended Additional, punctuation, currency */
+     { "0000-007F, 0080-00FF, 0100-017F, 0180-024F, "
+-      "0250-02AF, 02B0-02FF, 0300-036F", L"Tahoma" },
++      "0250-02AF, 02B0-02FF, 0300-036F, 0370-03FF, "
++      "1E00-1EFF, 1F00-1FFF, 2000-200C, 200E-20CF, 2100-218F", L"Tahoma" },
++
++    /* Arrows, mathematical and technical symbols, enclosed characters, dingbats */
++    { "2190-2BFF",              L"Segoe UI Symbol" },
+ 
+     /* Cyrillic, Cyrillic Supplement */
+     { "0400-052F",              L"Tahoma" },
+@@ -2500,6 +2512,27 @@ static UINT32 fallback_font_get_supported_length(IDWriteFont3 *font, IDWriteText
+     return mapped;
+ }
+ 
++/* VARIATION SELECTOR-16 asks for the emoji form of the character before it. */
++static BOOL fallback_is_emoji_sequence(const struct text_source_context *context)
++{
++    struct text_source_context next = *context;
++    return !text_source_get_next_u32_char(&next) && next.ch == 0xfe0f;
++}
++
++/* How much of the text the chosen font can show itself, leaving emoji sequences to the emoji font. */
++static UINT32 fallback_base_font_get_supported_length(IDWriteFont3 *font, IDWriteTextAnalysisSource *source,
++        UINT32 position, UINT32 length)
++{
++    struct text_source_context context;
++    UINT32 plain = 0;
++
++    text_source_context_init(&context, source, position, length);
++    while (!text_source_get_next_u32_char(&context) && !fallback_is_emoji_sequence(&context))
++        plain += text_source_get_char_length(&context);
++
++    return plain ? fallback_font_get_supported_length(font, source, position, plain) : 0;
++}
++
+ static HRESULT fallback_map_characters(const struct dwrite_fontfallback *fallback, IDWriteTextAnalysisSource *source,
+         UINT32 position, UINT32 text_length, DWRITE_FONT_WEIGHT weight, DWRITE_FONT_STYLE style,
+         DWRITE_FONT_STRETCH stretch, IDWriteFont **ret_font, UINT32 *ret_length, float *scale)
+@@ -2509,7 +2542,7 @@ static HRESULT fallback_map_characters(const struct dwrite_fontfallback *fallbac
+     const struct fallback_data *data;
+     const WCHAR *locale_name = NULL;
+     struct fallback_locale *locale;
+-    UINT32 i, length = 0, mapped;
++    UINT32 i, length = 0, mapped, ch;
+     IDWriteFont3 *font;
+     HRESULT hr;
+ 
+@@ -2531,11 +2564,13 @@ static HRESULT fallback_map_characters(const struct dwrite_fontfallback *fallbac
+ 
+     /* Find a mapping for given locale. */
+     text_source_get_next_u32_char(&context);
+-    mapping = find_fallback_mapping(data, locale, context.ch);
++    ch = data == &system_fallback && fallback_is_emoji_sequence(&context) ? 0x1f600 : context.ch;
++    mapping = find_fallback_mapping(data, locale, ch);
+     mapped = text_source_get_char_length(&context);
+     while (!text_source_get_next_u32_char(&context))
+     {
+-        if (find_fallback_mapping(data, locale, context.ch) != mapping) break;
++        ch = data == &system_fallback && fallback_is_emoji_sequence(&context) ? 0x1f600 : context.ch;
++        if (find_fallback_mapping(data, locale, ch) != mapping) break;
+         mapped += text_source_get_char_length(&context);
+     }
+ 
+@@ -2637,7 +2672,7 @@ static HRESULT WINAPI fontfallback_MapCharacters(IDWriteFontFallback1 *iface, ID
+         if (SUCCEEDED(create_matching_font(basecollection, basefamily, weight, style, stretch,
+                 &IID_IDWriteFont, (void **)&font)))
+         {
+-            if ((*mapped_length = fallback_font_get_supported_length(font, source, position, length)))
++            if ((*mapped_length = fallback_base_font_get_supported_length(font, source, position, length)))
+             {
+                 *ret_font = (IDWriteFont *)font;
+                 *scale = 1.0f;
+@@ -3086,7 +3121,7 @@ static BOOL WINAPI dwrite_system_fallback_initonce(INIT_ONCE *once, void *param,
+     IDWriteFontFallbackBuilder *builder_iface;
+     unsigned int range_count, families_count;
+     IDWriteFactory7 *factory = param;
+-    DWRITE_UNICODE_RANGE ranges[16];
++    DWRITE_UNICODE_RANGE ranges[64];
+     WCHAR *families[4], *str;
+     HRESULT hr;
+     size_t i;

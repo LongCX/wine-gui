@@ -1,0 +1,137 @@
+#!/bin/bash
+# Installs what Wine GUI needs. Runs as root through pkexec and takes one of a few fixed words.
+set -euo pipefail
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin DEBIAN_FRONTEND=noninteractive LC_ALL=C.UTF-8
+unset LANGUAGE                  # update() reads what apt says
+
+# the newest Wine that data/dlls has text libraries for
+WINE=11.0
+WINEHQ=https://dl.winehq.org/wine-builds
+KEY_FINGERPRINT=D43F640145369C51D786DDEA76F1A20FF987672F
+APT=/etc/apt
+# A server that cannot be reached is asked again for this many seconds, with a pause in between. A firewall may be waiting for
+# the user's answer, and without one block us for a minute before it asks again.
+PATIENCE=150 PAUSE=5
+UNREACHABLE=75                  # the exit code after that, see winegui/system.py
+
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+
+# Wine GUI reads the output and shows these steps and apt's progress; in a terminal apt shows its own
+if [ -t 1 ]; then
+    progress=() before= after=…
+else
+    exec 3>&1                   # apt closes this one for the packages' own scripts, which need their output
+    progress=(-o APT::Status-Fd=3) before=step: after=
+fi
+shown=
+step() {
+    [ "$1" = "$shown" ] || echo "$before$1$after"
+    shown=$1
+}
+
+# try_again SINCE SERVER: waits for the next try, or ends everything when there were enough
+try_again() {
+    if [ $((SECONDS - $1)) -ge "$PATIENCE" ]; then
+        echo "Cannot connect to $2"
+        exit "$UNREACHABLE"
+    fi
+    step "Cannot reach $2 yet. If a firewall asks, allow it. Trying again"
+    sleep "$PAUSE"
+}
+
+# fetch ADDRESS FILE: fails only if the server says that there is no such thing
+fetch() {
+    local since=$SECONDS server=${1#*://} said code last=
+    while :; do
+        code=0
+        said=$(timeout 60 python3 -c 'import http.client, shutil, sys, urllib.error, urllib.request
+try:
+    with urllib.request.urlopen(sys.argv[1], timeout=50) as response, open(sys.argv[2], "wb") as file:
+        shutil.copyfileobj(response, file)
+except (OSError, http.client.HTTPException) as error:
+    print(f"{sys.argv[1]}: {error}")
+    sys.exit(4 if getattr(error, "code", 0) == 404 else 1)' "$1" "$2" 2>&1) || code=$?
+        case $code in 0) return 0 ;; 4) return 1 ;; esac
+        said=${said:-$1: no answer}
+        [ "$said" = "$last" ] || echo "$said"
+        last=$said
+        try_again "$since" "${server%%/*}"
+    done
+}
+
+# update PACKAGE [SERVER]: the lists of packages, until this one is in them
+update() {
+    local since=$SECONDS failed
+    step "Updating the package lists"
+    while :; do
+        failed=0
+        apt-get update 2>&1 | tee "$tmp/update" || failed=$?
+        # sources that have nothing to do with us may be broken for good, which is no reason to stop or to wait
+        [[ $(apt-cache policy "$1" 2>/dev/null) =~ Candidate:\ [0-9] ]] && return
+        # that is what apt calls it when the net is to blame; nothing else gets better by waiting
+        grep -q "^W: Some index files failed to download" "$tmp/update" || return "$failed"
+        local server="the system's package sources"
+        try_again "$since" "${2:-$server}"
+    done
+}
+
+# apt waits longer before every try, half a minute at most, so these are two minutes as well
+install() {
+    apt-get "${progress[@]}" -o DPkg::Lock::Timeout=120 -o Acquire::Retries=8 -o Acquire::Retries::Delay=true install -y "$@"
+}
+
+add_32bit() {
+    dpkg --print-foreign-architectures | grep -qx i386 || dpkg --add-architecture i386
+}
+
+install_wine() {
+    . /etc/os-release
+    local family=debian codename=${VERSION_CODENAME:-}
+    case " ${ID:-} ${ID_LIKE:-} " in *" ubuntu "*) family=ubuntu codename=${UBUNTU_CODENAME:-$codename} ;; esac
+
+    step "Looking for a suitable Wine"
+    add_32bit
+    if ! fetch "$WINEHQ/$family/dists/$codename/Release" /dev/null; then
+        echo "WineHQ has nothing for $family $codename, using the system's Wine"
+        update wine
+        install wine
+        return
+    fi
+
+    if ! grep -rqs "dl.winehq.org/wine-builds" "$APT/sources.list" "$APT/sources.list.d"; then
+        local key=$tmp/winehq.key
+        fetch "$WINEHQ/winehq.key" "$key"
+        if command -v gpg >/dev/null && ! gpg --batch --quiet --show-keys --with-colons "$key" 2>/dev/null | grep -q "$KEY_FINGERPRINT"; then
+            echo "WineHQ's key does not match, stopping" >&2
+            exit 1
+        fi
+        # apt 3 goes by the ending: .asc for a key in text form
+        command install -D -m 644 "$key" "$APT/keyrings/winehq-archive.asc"
+        printf '%s\n' "Types: deb" "URIs: $WINEHQ/$family" "Suites: $codename" "Components: main" "Architectures: amd64 i386" \
+            "Signed-By: $APT/keyrings/winehq-archive.asc" > "$APT/sources.list.d/winehq-$codename.sources"
+    fi
+
+    # 990 keeps a newer Wine from replacing this one, but never downgrades one that is there
+    printf '%s\n' "# The text patches of Wine GUI are made for exactly this version of Wine." \
+        "# To follow the newest Wine, delete this file and run: sudo apt upgrade" \
+        "Package: winehq-stable wine-stable wine-stable-amd64 wine-stable-i386" "Pin: version $WINE.*" "Pin-Priority: 990" > "$APT/preferences.d/wine-gui"
+    update winehq-stable dl.winehq.org
+    install --install-recommends winehq-stable
+}
+
+install_vulkan() {
+    add_32bit
+    update libvulkan1
+    local packages=(libvulkan1 libvulkan1:i386 mesa-vulkan-drivers mesa-vulkan-drivers:i386 libgl1:i386 libgl1-mesa-dri:i386) nvidia
+    nvidia=$(dpkg-query -W -f '${db:Status-Abbrev} ${Package}\n' 'libnvidia-gl-*' 2>/dev/null | awk '$1 == "ii" { print $2; exit }') || true
+    [ -z "$nvidia" ] || packages+=("$nvidia:i386")
+    install "${packages[@]}"
+}
+
+case "${1:-}" in
+wine) install_wine ;;
+fonts) update fonts-noto-cjk; install fonts-noto-cjk ;;
+vulkan) install_vulkan ;;
+*) echo "usage: wine-gui-setup wine|fonts|vulkan" >&2; exit 2 ;;
+esac

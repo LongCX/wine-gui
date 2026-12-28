@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.LongCX.WineGui</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>Apache-2.0</project_license>
+  <name>Wine GUI</name>
+  <summary>Install and run Windows programs and games</summary>
+  <summary xml:lang="vi">Cài và chạy ứng dụng, game Windows</summary>
+  <description>
+    <p>Drop an .exe or .msi file to install it. Every program gets an environment of its own, in which Vietnamese, Korean, Japanese, Chinese and emoji are shown correctly. Libraries that a program lacks, such as .NET or Visual C++, are added to it.</p>
+    <p xml:lang="vi">Thả tệp .exe hoặc .msi vào để cài. Mỗi ứng dụng có môi trường riêng, hiển thị đúng tiếng Việt, Hàn, Nhật, Trung và emoji. Thư viện mà ứng dụng còn thiếu, như .NET hay Visual C++, được tự thêm vào.</p>
+  </description>
+  <launchable type="desktop-id">io.github.LongCX.WineGui.desktop</launchable>
+  <url type="homepage">https://github.com/LongCX/wine-gui</url>
+  <provides><binary>wine-gui</binary></provides>
+  <content_rating type="oars-1.1"/>
+  <releases>
+    <release version="1.0.0" date="2026-12-28"/>
+  </releases>
+</component>

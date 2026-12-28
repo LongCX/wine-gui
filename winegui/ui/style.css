@@ -1,0 +1,4 @@
+/* everything else is plain libadwaita */
+.drop-hint { font-size: 1.05em; }
+.drop-here { box-shadow: inset 0 0 0 3px @accent_bg_color; border-radius: 12px; }
+.step-list image { min-width: 20px; }
