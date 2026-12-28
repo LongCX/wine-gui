@@ -81,6 +81,12 @@ jobs:
           restore-keys: deb-${{ github.run_id }}-
           fail-on-cache-miss: true
 
+      # the package holds libraries built from Wine (LGPL), so the release offers the source they come from
+      - name: Get the Wine source
+        run: |
+          curl -fsSL --retry 3 -o dist/wine-11.0.tar.xz https://dl.winehq.org/wine/source/11.0/wine-11.0.tar.xz
+          echo "c07a6857933c1fc60dff5448d79f39c92481c1e9db5aa628db9d0358446e0701  dist/wine-11.0.tar.xz" | sha256sum --check
+
       # the tag comes with the release, so a failure half-way leaves neither and the next run tries again
       - name: Create the tag and the release
         env:
@@ -88,4 +94,4 @@ jobs:
           VERSION: ${{ needs.build.outputs.new_version }}
         run: |
           awk -v title="## $VERSION" '$0 == title { on = 1; next } /^## / { on = 0 } on' CHANGELOG.md > notes.md
-          gh release create "v$VERSION" dist/*.deb --target "$GITHUB_SHA" --title "Wine GUI $VERSION" --notes-file notes.md
+          gh release create "v$VERSION" dist/*.deb dist/wine-11.0.tar.xz --target "$GITHUB_SHA" --title "Wine GUI $VERSION" --notes-file notes.md
