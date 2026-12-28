@@ -94,6 +94,15 @@ Command line: `wine-gui list`, `wine-gui run ID`, `wine-gui fix FOLDER`.
 - [Design](docs/en/design.md)
 - [Changelog](CHANGELOG.md)
 
+## Support the project
+
+Wine GUI is free, and every feature stays in the open version. If it saves you time, you can help in two ways:
+
+- **[Sponsor it](https://github.com/sponsors/LongCX).** It supports the work of maintaining and testing the project.
+- **Tell how your programs run.** [Reports](https://github.com/LongCX/wine-gui/issues) about real software, input methods and machines are very welcome, and so is a star.
+
+Sponsoring is a gift. It buys neither support nor a say in what comes next.
+
 ## License
 
 Wine GUI's own code is under [Apache-2.0](LICENSE). Bundled parts keep their licenses:

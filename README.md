@@ -112,6 +112,15 @@ Dòng lệnh: `wine-gui list`, `wine-gui run MÃ`, `wine-gui fix THƯ_MỤC`.
 - [Thiết kế](docs/design.md)
 - [Nhật ký thay đổi](CHANGELOG.md)
 
+## Ủng hộ dự án
+
+Wine GUI miễn phí, và mọi tính năng đều nằm trong bản mã nguồn mở. Nếu nó giúp bạn đỡ tốn thời gian, bạn có thể góp sức bằng hai cách:
+
+- **[Ủng hộ tiền](https://github.com/sponsors/LongCX).** Góp công sức duy trì và kiểm thử dự án.
+- **Kể lại ứng dụng của bạn chạy ra sao.** [Phản hồi](https://github.com/LongCX/wine-gui/issues) về phần mềm, bộ gõ và máy thật rất quý. Một ngôi sao cho repo cũng vậy.
+
+Đây là khoản ủng hộ tự nguyện, không kèm cam kết hỗ trợ hay quyền quyết định tính năng.
+
 ## Giấy phép
 
 Mã của Wine GUI theo [Apache-2.0](LICENSE). Các phần đi kèm giữ giấy phép riêng:
