@@ -14,6 +14,7 @@ Wine GUI is made first for Vietnamese users, and helps anyone who needs more tha
 
 ## What it does well
 
+- **Zalo.** The messenger most people in Vietnam rely on: download its Windows installer from Zalo's official site and drop it into Wine GUI. Vietnamese typing works, and it is stable in daily use. If its call helper crashes at startup, it closes at once, so Zalo does not get stuck. Calls (microphone, speaker, camera) have not been tested. Zalo is not bundled, and Wine GUI is not affiliated with Zalo or VNG.
 - **Typing Vietnamese.** Input methods that type without an underline lose or swap letters in Wine when the program is busy. Wine GUI fixes this for **fcitx5** (Ngó Sen, Unikey…) and **IBus**, with nothing to configure. [How and why](docs/en/language-patches.md#vietnamese-typing-imewinegui-imec).
 - **Legacy Vietnamese software.** Programs written for `.VnTime` (TCVN3) or `VNI-Times` (VNI) from before Unicode show correct text and accept typing.
 - **Complete text.** Vietnamese diacritics, Korean, Japanese and Chinese characters, and colour emoji in DirectWrite programs such as Electron apps.
@@ -79,6 +80,7 @@ Command line: `wine-gui list`, `wine-gui run ID`, `wine-gui fix FOLDER`.
 
 ## Limitations
 
+- Zalo voice and video calls have not been tested.
 - Wine does not run everything. Use a virtual machine, for example [WinBoat](https://github.com/winboat-org/winboat), for what it cannot.
 - Games with kernel-level anti-cheat (such as Valorant) do not work.
 - Programs using Access databases (`.mdb`) usually fail: Microsoft's Jet library installs only into 32-bit environments, and Wine GUI creates 64-bit ones.
